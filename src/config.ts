@@ -30,3 +30,7 @@ export const loadConfig = (input?: string): GatewayConfig => {
 
 	return result.data;
 };
+
+/** URL this gateway is reached at, for building links and callbacks. */
+export const getBaseUrl = (config: GatewayConfig): string =>
+	config.issuerUrl ?? `http://localhost:${config.port ?? 3000}`;
