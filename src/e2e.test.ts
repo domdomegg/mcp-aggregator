@@ -477,9 +477,9 @@ describe('dashboard tokens', () => {
 		expect((await mcpCall(new URL(location).searchParams.get('token')!, 'tools/list')).status).toBe(401);
 	}, 30_000);
 
-	test('dashboard pages do not accept access tokens', async () => {
+	test.each(['/dashboard?', '/dashboard/disconnect?upstream=oauth-server&', '/upstream-auth/start?upstream=oauth-server&'])('%s does not accept access tokens', async (path) => {
 		const accessToken = await getAccessToken();
-		const res = await fetch(`${gatewayUrl}/dashboard?token=${accessToken}`, {redirect: 'manual'});
+		const res = await fetch(`${gatewayUrl}${path}token=${accessToken}`, {redirect: 'manual'});
 		expect(res.status).toBe(302);
 		expect(res.headers.get('location')).toBe(`${gatewayUrl}/login`);
 	}, 30_000);
