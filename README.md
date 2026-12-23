@@ -288,6 +288,20 @@ To run multiple instances behind a load balancer, set `secret` to the same value
 
 </details>
 
+### Logging everyone out
+
+If a token leaks, you can invalidate every token at once by changing `secret` and restarting. If you run multiple instances, use the same new value on all of them. You can generate one with:
+
+```bash
+openssl rand -hex 32
+```
+
+If you haven't set `secret`, restarting is enough, as a new one is generated each time.
+
+Everyone will need to log in again from each of their MCP clients. Connections to upstreams (e.g. Gmail) are kept if `storage` is a SQLite file, but lost if it's `"memory"`.
+
+You can't log out a single user or client, because tokens are stateless and the server keeps no record of them. Access tokens last 1 hour. Refresh tokens last 30 days, but are renewed each time they're used, so a leaked one can keep working until you change `secret`.
+
 ## Meta-tools
 
 The gateway exposes two built-in tools:
