@@ -274,6 +274,14 @@ describe('OAuth discovery', () => {
 		expect(metadata.registration_endpoint).toBeTruthy();
 	});
 
+	test('does not advertise or serve revocation, as we cannot revoke stateless tokens', async () => {
+		const metadata = await (await fetch(`${gatewayUrl}/.well-known/oauth-authorization-server`)).json() as Record<string, unknown>;
+		expect(metadata.revocation_endpoint).toBeUndefined();
+
+		const res = await fetch(`${gatewayUrl}/revoke`, {method: 'POST', body: new URLSearchParams({token: 'x', client_id: 'any-client'})});
+		expect(res.status).toBe(404);
+	});
+
 	test('serves protected resource metadata', async () => {
 		// RFC 9728: /.well-known/oauth-protected-resource{resource-path}
 		const res = await fetch(`${gatewayUrl}/.well-known/oauth-protected-resource/mcp`);

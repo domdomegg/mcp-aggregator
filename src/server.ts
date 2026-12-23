@@ -77,7 +77,7 @@ export const createApp = (
 		});
 	});
 
-	// OAuth routes (discovery, token, register, revoke).
+	// OAuth routes (discovery, token, register).
 	// Rate limiting is disabled: tokens are AES-256-GCM sealed blobs with fresh
 	// random IVs and mandatory PKCE — brute forcing is cryptographically infeasible.
 	const noRateLimit = {rateLimit: false as const};
@@ -89,7 +89,6 @@ export const createApp = (
 		tokenOptions: noRateLimit,
 		authorizationOptions: noRateLimit,
 		clientRegistrationOptions: noRateLimit,
-		revocationOptions: noRateLimit,
 	}));
 
 	// OIDC callback from hass-oidc-provider

@@ -1,6 +1,6 @@
 import {randomUUID} from 'node:crypto';
 import type {Response} from 'express';
-import type {OAuthClientInformationFull, OAuthTokenRevocationRequest, OAuthTokens} from '@modelcontextprotocol/sdk/shared/auth.js';
+import type {OAuthClientInformationFull, OAuthTokens} from '@modelcontextprotocol/sdk/shared/auth.js';
 import type {AuthorizationParams, OAuthServerProvider} from '@modelcontextprotocol/sdk/server/auth/provider.js';
 import type {OAuthRegisteredClientsStore} from '@modelcontextprotocol/sdk/server/auth/clients.js';
 import type {AuthInfo} from '@modelcontextprotocol/sdk/server/auth/types.js';
@@ -241,10 +241,8 @@ export class GatewayOAuthProvider implements OAuthServerProvider {
 		};
 	}
 
-	// eslint-disable-next-line @typescript-eslint/no-unused-vars -- required by OAuthServerProvider interface
-	async revokeToken(client: OAuthClientInformationFull, request: OAuthTokenRevocationRequest): Promise<void> {
-		// Tokens are stateless sealed blobs — revocation is a no-op.
-	}
+	// No revokeToken: tokens are stateless sealed blobs, so we can't revoke them individually. Leaving it out means we
+	// don't advertise or serve /revoke, rather than claiming success. Changing the secret and restarting invalidates all tokens.
 
 	/** Create a short-lived token that only grants access to the dashboard pages. */
 	createDashboardToken(userId: string): string {
