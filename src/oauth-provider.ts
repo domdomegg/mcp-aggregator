@@ -231,7 +231,7 @@ export class GatewayOAuthProvider implements OAuthServerProvider {
 	}
 
 	// No revokeToken: tokens are stateless sealed blobs, so we can't revoke them individually. Leaving it out means we
-	// don't advertise or serve /revoke, rather than claiming success. Changing the secret invalidates all tokens.
+	// don't advertise or serve /revoke, rather than claiming success. Changing the secret and restarting invalidates all tokens.
 
 	/** Create a short-lived access token for the dashboard (e.g. after OIDC login). */
 	createDashboardToken(userId: string): string {
