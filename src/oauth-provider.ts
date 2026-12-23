@@ -4,7 +4,8 @@ import type {OAuthClientInformationFull, OAuthTokens} from '@modelcontextprotoco
 import type {AuthorizationParams, OAuthServerProvider} from '@modelcontextprotocol/sdk/server/auth/provider.js';
 import type {OAuthRegisteredClientsStore} from '@modelcontextprotocol/sdk/server/auth/clients.js';
 import type {AuthInfo} from '@modelcontextprotocol/sdk/server/auth/types.js';
-import {InvalidTokenError} from '@modelcontextprotocol/sdk/server/auth/errors.js';
+import {InvalidGrantError, InvalidTokenError} from '@modelcontextprotocol/sdk/server/auth/errors.js';
+import {getBaseUrl} from './config.js';
 import {deriveKey, seal, unseal} from './crypto.js';
 import type {OidcClient} from './oidc-client.js';
 import type {GatewayConfig} from './types.js';
@@ -107,8 +108,7 @@ export class GatewayOAuthProvider implements OAuthServerProvider {
 		}
 
 		const sealedState = seal(payload, this.key);
-		const issuerUrl = this.config.issuerUrl ?? `http://localhost:${this.config.port ?? 3000}`;
-		const callbackUrl = `${issuerUrl}/callback`;
+		const callbackUrl = `${getBaseUrl(this.config)}/callback`;
 
 		const url = await this.oidcClient.buildAuthorizeUrl({
 			redirectUri: callbackUrl,
@@ -150,80 +150,41 @@ export class GatewayOAuthProvider implements OAuthServerProvider {
 	async challengeForAuthorizationCode(_client: OAuthClientInformationFull, authorizationCode: string): Promise<string> {
 		const ac = unseal<AuthCodePayload>(authorizationCode, this.key, 'auth_code');
 		if (!ac) {
-			throw new Error('Invalid authorization code');
+			throw new InvalidGrantError('Invalid authorization code');
 		}
 
 		return ac.codeChallenge;
 	}
 
-	async exchangeAuthorizationCode(client: OAuthClientInformationFull, authorizationCode: string): Promise<OAuthTokens> {
+	async exchangeAuthorizationCode(client: OAuthClientInformationFull, authorizationCode: string, _codeVerifier?: string, redirectUri?: string): Promise<OAuthTokens> {
 		const ac = unseal<AuthCodePayload>(authorizationCode, this.key, 'auth_code');
 		if (!ac) {
-			throw new Error('Invalid authorization code');
+			throw new InvalidGrantError('Invalid authorization code');
 		}
 
 		if (ac.clientId !== client.client_id) {
-			throw new Error('Authorization code was not issued to this client');
+			throw new InvalidGrantError('Authorization code was not issued to this client');
 		}
 
-		const accessToken = seal<TokenPayload>({
-			type: 'access',
-			clientId: client.client_id,
-			userId: ac.userId,
-			scopes: ac.scopes,
-			expiresAt: Date.now() + ACCESS_TOKEN_TTL_MS,
-		}, this.key);
+		// OAuth 2.1 clients may omit this, but if it's sent it has to match
+		if (redirectUri !== undefined && redirectUri !== ac.redirectUri) {
+			throw new InvalidGrantError('redirect_uri does not match the authorization request');
+		}
 
-		const refreshToken = seal<TokenPayload>({
-			type: 'refresh',
-			clientId: client.client_id,
-			userId: ac.userId,
-			scopes: ac.scopes,
-			expiresAt: Date.now() + REFRESH_TOKEN_TTL_MS,
-		}, this.key);
-
-		return {
-			access_token: accessToken,
-			token_type: 'bearer',
-			expires_in: Math.floor(ACCESS_TOKEN_TTL_MS / 1000),
-			refresh_token: refreshToken,
-			scope: ac.scopes.join(' '),
-		};
+		return this.issueTokens(client.client_id, ac.userId, ac.scopes);
 	}
 
 	async exchangeRefreshToken(client: OAuthClientInformationFull, refreshToken: string): Promise<OAuthTokens> {
 		const rt = unseal<TokenPayload>(refreshToken, this.key, 'refresh');
 		if (!rt) {
-			throw new Error('Invalid refresh token');
+			throw new InvalidGrantError('Invalid refresh token');
 		}
 
 		if (rt.clientId !== client.client_id) {
-			throw new Error('Refresh token was not issued to this client');
+			throw new InvalidGrantError('Refresh token was not issued to this client');
 		}
 
-		const newAccessToken = seal<TokenPayload>({
-			type: 'access',
-			clientId: client.client_id,
-			userId: rt.userId,
-			scopes: rt.scopes,
-			expiresAt: Date.now() + ACCESS_TOKEN_TTL_MS,
-		}, this.key);
-
-		const newRefreshToken = seal<TokenPayload>({
-			type: 'refresh',
-			clientId: client.client_id,
-			userId: rt.userId,
-			scopes: rt.scopes,
-			expiresAt: Date.now() + REFRESH_TOKEN_TTL_MS,
-		}, this.key);
-
-		return {
-			access_token: newAccessToken,
-			token_type: 'bearer',
-			expires_in: Math.floor(ACCESS_TOKEN_TTL_MS / 1000),
-			refresh_token: newRefreshToken,
-			scope: rt.scopes.join(' '),
-		};
+		return this.issueTokens(client.client_id, rt.userId, rt.scopes);
 	}
 
 	async verifyAccessToken(token: string): Promise<AuthInfo> {
@@ -275,5 +236,23 @@ export class GatewayOAuthProvider implements OAuthServerProvider {
 	/** Unseal the state returned to /login/callback. */
 	unsealWebLogin(state: string): WebLoginPayload | undefined {
 		return unseal<WebLoginPayload>(state, this.key, 'web_login');
+	}
+
+	private issueTokens(clientId: string, userId: string, scopes: string[]): OAuthTokens {
+		const sealToken = (type: TokenPayload['type'], ttlMs: number) => seal<TokenPayload>({
+			type,
+			clientId,
+			userId,
+			scopes,
+			expiresAt: Date.now() + ttlMs,
+		}, this.key);
+
+		return {
+			access_token: sealToken('access', ACCESS_TOKEN_TTL_MS),
+			token_type: 'bearer',
+			expires_in: Math.floor(ACCESS_TOKEN_TTL_MS / 1000),
+			refresh_token: sealToken('refresh', REFRESH_TOKEN_TTL_MS),
+			scope: scopes.join(' '),
+		};
 	}
 }

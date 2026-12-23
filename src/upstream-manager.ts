@@ -3,6 +3,7 @@ import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import {CallToolResultSchema} from '@modelcontextprotocol/sdk/types.js';
 import type {Tool, CallToolResult, Implementation} from '@modelcontextprotocol/sdk/types.js';
+import {getBaseUrl} from './config.js';
 import {deriveKey, seal, unseal} from './crypto.js';
 import type {TokenStore} from './token-store.js';
 import type {UpstreamConfig, GatewayConfig} from './types.js';
@@ -138,7 +139,7 @@ export class UpstreamManager {
 
 		const codeVerifier = randomBytes(32).toString('base64url');
 		const codeChallenge = createHash('sha256').update(codeVerifier).digest('base64url');
-		const callbackUrl = `${this.getBaseUrl()}/upstream-auth/callback`;
+		const callbackUrl = `${getBaseUrl(this.config)}/upstream-auth/callback`;
 
 		const state: UpstreamAuthState = {
 			type: 'upstream_auth',
@@ -240,7 +241,7 @@ export class UpstreamManager {
 					throw err;
 				}
 
-				throw new UpstreamAuthRequiredError(upstreamName, `${this.getBaseUrl()}/upstream-auth/start?upstream=${upstreamName}`);
+				throw new UpstreamAuthRequiredError(upstreamName, `${getBaseUrl(this.config)}/upstream-auth/start?upstream=${upstreamName}`);
 			}
 
 			throw err;
@@ -302,7 +303,7 @@ export class UpstreamManager {
 		// A stored token (even expired) proves this upstream requires OAuth
 		if (this.requiresOAuth.has(upstream.name) || token) {
 			this.requiresOAuth.add(upstream.name);
-			const authUrl = `${this.getBaseUrl()}/upstream-auth/start?upstream=${upstream.name}`;
+			const authUrl = `${getBaseUrl(this.config)}/upstream-auth/start?upstream=${upstream.name}`;
 
 			if (!token) {
 				throw new UpstreamAuthRequiredError(upstream.name, authUrl);
@@ -358,10 +359,6 @@ export class UpstreamManager {
 			|| message.includes('unauthorized')
 			|| message.includes('invalid_token')
 			|| message.includes('missing authorization');
-	}
-
-	private getBaseUrl(): string {
-		return this.config.issuerUrl ?? `http://localhost:${this.config.port ?? 3000}`;
 	}
 
 	/** Discover upstream OAuth metadata (RFC 9728 + RFC 8414). Cached.
@@ -454,12 +451,12 @@ export class UpstreamManager {
 
 		// If no registration endpoint, use IndieAuth convention: client_id = base URL of redirect_uri
 		if (!meta.registrationEndpoint) {
-			const clientId = this.getBaseUrl();
+			const clientId = getBaseUrl(this.config);
 			this.store.upsertRegistration(upstream.name, clientId, null, JSON.stringify({client_id: clientId}));
 			return {clientId, clientSecret: null};
 		}
 
-		const callbackUrl = `${this.getBaseUrl()}/upstream-auth/callback`;
+		const callbackUrl = `${getBaseUrl(this.config)}/upstream-auth/callback`;
 		const res = await fetch(meta.registrationEndpoint, {
 			method: 'POST',
 			headers: {'Content-Type': 'application/json'},
@@ -562,7 +559,7 @@ export class UpstreamManager {
 				}
 
 				console.error(`Token refresh rejected by ${upstream.name} (${res.status}${error ? ` ${error}` : ''}); stored token dropped, re-auth required`);
-				throw new UpstreamAuthRequiredError(upstream.name, `${this.getBaseUrl()}/upstream-auth/start?upstream=${upstream.name}`);
+				throw new UpstreamAuthRequiredError(upstream.name, `${getBaseUrl(this.config)}/upstream-auth/start?upstream=${upstream.name}`);
 			}
 
 			throw new Error(`Token refresh failed for ${upstream.name}: ${res.status}`);

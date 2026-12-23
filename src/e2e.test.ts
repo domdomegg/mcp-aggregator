@@ -292,12 +292,12 @@ describe('OAuth discovery', () => {
 });
 
 // Helper: start an authorization with the given redirect_uri and follow it to the auth complete page
-const authorizeWith = async (redirectUri: string): Promise<Response> => {
+const authorizeWith = async (redirectUri: string, codeChallenge = generatePkce().codeChallenge): Promise<Response> => {
 	const authorizeUrl = new URL(`${gatewayUrl}/authorize`);
 	authorizeUrl.searchParams.set('client_id', 'any-client');
 	authorizeUrl.searchParams.set('redirect_uri', redirectUri);
 	authorizeUrl.searchParams.set('response_type', 'code');
-	authorizeUrl.searchParams.set('code_challenge', generatePkce().codeChallenge);
+	authorizeUrl.searchParams.set('code_challenge', codeChallenge);
 	authorizeUrl.searchParams.set('code_challenge_method', 'S256');
 
 	let res = await fetch(authorizeUrl.toString(), {redirect: 'manual'});
@@ -339,6 +339,67 @@ describe('redirect URI checks', () => {
 	test('escapes < in custom scheme redirect URIs inside the script', async () => {
 		const body = await (await authorizeWith('foo:</script><script>alert(1)</script>')).text();
 		expect(body).not.toContain('<script>alert(1)');
+	});
+});
+
+describe('token endpoint', () => {
+	const redirectUri = 'http://localhost:9999/callback';
+
+	const requestToken = async (params: Record<string, string>) => {
+		const res = await fetch(`${gatewayUrl}/token`, {
+			method: 'POST',
+			body: new URLSearchParams({client_id: 'any-client', ...params}),
+		});
+		return {status: res.status, body: await res.json() as Record<string, string>};
+	};
+
+	const getCodeGrant = async () => {
+		const {codeVerifier, codeChallenge} = generatePkce();
+		const body = await (await authorizeWith(redirectUri, codeChallenge)).text();
+		const location = JSON.parse(/window\.location\.href\s*=\s*("[^"]*")/.exec(body)![1]!) as string;
+		return {grant_type: 'authorization_code', code: new URL(location).searchParams.get('code')!, code_verifier: codeVerifier};
+	};
+
+	test('issues tokens for a code, with or without redirect_uri, and for a refresh token', async () => {
+		const grant = await getCodeGrant();
+		expect((await requestToken(grant)).status).toBe(200);
+
+		const {status, body} = await requestToken({...grant, redirect_uri: redirectUri});
+		expect(status).toBe(200);
+		expect(body).toMatchObject({token_type: 'bearer', expires_in: 3600});
+
+		const refreshed = await requestToken({grant_type: 'refresh_token', refresh_token: body.refresh_token!});
+		expect(refreshed.status).toBe(200);
+		expect((await mcpCall(refreshed.body.access_token!, 'tools/list')).status).toBe(200);
+
+		// Access and refresh tokens aren't interchangeable
+		expect((await mcpCall(refreshed.body.refresh_token!, 'tools/list')).status).toBe(401);
+	});
+
+	test('returns invalid_grant for bad codes', async () => {
+		const grant = await getCodeGrant();
+		const results = await Promise.all([
+			requestToken({...grant, code: 'garbage'}),
+			requestToken({...grant, client_id: 'other-client'}),
+			requestToken({...grant, redirect_uri: 'http://localhost:9999/other'}),
+		]);
+		for (const {status, body} of results) {
+			expect(status).toBe(400);
+			expect(body.error).toBe('invalid_grant');
+		}
+	});
+
+	test('returns invalid_grant for bad refresh tokens', async () => {
+		const {body: tokens} = await requestToken(await getCodeGrant());
+		const results = await Promise.all([
+			requestToken({grant_type: 'refresh_token', refresh_token: 'garbage'}),
+			requestToken({grant_type: 'refresh_token', refresh_token: tokens.access_token!}),
+			requestToken({grant_type: 'refresh_token', refresh_token: tokens.refresh_token!, client_id: 'other-client'}),
+		]);
+		for (const {status, body} of results) {
+			expect(status).toBe(400);
+			expect(body.error).toBe('invalid_grant');
+		}
 	});
 });
 

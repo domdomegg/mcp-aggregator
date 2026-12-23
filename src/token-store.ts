@@ -114,11 +114,6 @@ export class TokenStore {
 		this.db.prepare('DELETE FROM upstream_registrations WHERE upstream_name = ?').run(upstreamName);
 	}
 
-	hasToken(userId: string, upstreamName: string): boolean {
-		const token = this.getToken(userId, upstreamName);
-		return token !== undefined && !this.isTokenExpired(token);
-	}
-
 	close(): void {
 		this.db.close();
 	}

@@ -11,6 +11,7 @@ import type {OidcClient} from './oidc-client.js';
 import type {TokenStore} from './token-store.js';
 import type {UpstreamManager} from './upstream-manager.js';
 import type {GatewayConfig} from './types.js';
+import {getBaseUrl} from './config.js';
 import {createGatewayServer} from './gateway-server.js';
 import {
 	renderLandingPage, renderSuccessPage, renderErrorPage, renderDashboardPage, renderAuthCompletePage,
@@ -28,8 +29,7 @@ export const createApp = (
 	upstreamManager: UpstreamManager,
 ): express.Express => {
 	const app = express();
-	const getBaseUrl = () => config.issuerUrl ?? `http://localhost:${config.port ?? 3000}`;
-	const issuerUrl = new URL(getBaseUrl());
+	const issuerUrl = new URL(getBaseUrl(config));
 	const mcpUrl = new URL('/mcp', issuerUrl);
 
 	// Custom /authorize handler — accepts any client_id and redirect_uri without
@@ -108,12 +108,12 @@ export const createApp = (
 				return;
 			}
 
-			const callbackUrl = `${getBaseUrl()}/callback`;
+			const callbackUrl = `${getBaseUrl(config)}/callback`;
 			const {userId} = await oidcClient.exchangeCode(code, callbackUrl, pending.upstreamCodeVerifier);
 
 			const {redirectUrl} = provider.completeAuthorization(pending, userId);
 			const dashboardToken = provider.createDashboardToken(userId);
-			const dashboardUrl = `${getBaseUrl()}/dashboard?token=${dashboardToken}`;
+			const dashboardUrl = `${getBaseUrl(config)}/dashboard?token=${dashboardToken}`;
 			// The redirect_uri is attacker-controllable (see redirect-uri.ts), so name it before handing over the code
 			const untrustedHost = checkRedirectUri(pending.redirectUri, config.allowedRedirectUris) === 'needs_consent' ? new URL(pending.redirectUri).host : undefined;
 			res.set('X-Frame-Options', 'DENY');
@@ -135,7 +135,7 @@ export const createApp = (
 	app.get('/login', (_req, res) => {
 		const {codeVerifier, codeChallenge} = oidcClient.generateCodeVerifierAndChallenge();
 		const state = provider.sealWebLogin(codeVerifier);
-		const callbackUrl = `${getBaseUrl()}/login/callback`;
+		const callbackUrl = `${getBaseUrl(config)}/login/callback`;
 
 		oidcClient.buildAuthorizeUrl({redirectUri: callbackUrl, state, codeChallenge})
 			.then((url) => {
@@ -162,11 +162,11 @@ export const createApp = (
 				return;
 			}
 
-			const callbackUrl = `${getBaseUrl()}/login/callback`;
+			const callbackUrl = `${getBaseUrl(config)}/login/callback`;
 			const {userId} = await oidcClient.exchangeCode(code, callbackUrl, payload.upstreamCodeVerifier);
 
 			const token = provider.createDashboardToken(userId);
-			res.redirect(`${getBaseUrl()}/dashboard?token=${encodeURIComponent(token)}`);
+			res.redirect(`${getBaseUrl(config)}/dashboard?token=${encodeURIComponent(token)}`);
 		} catch (err) {
 			console.error('Login callback error:', err);
 			res.status(500).send(renderErrorPage('Authentication failed'));
@@ -186,10 +186,10 @@ export const createApp = (
 
 			const upstreams = await Promise.all(config.upstreams.map(async (upstream) => {
 				const status = await upstreamManager.getUpstreamStatus(upstream.name, userId);
-				const upstreamAuthUrl = `${getBaseUrl()}/upstream-auth/start?upstream=${upstream.name}&token=${token}`;
+				const upstreamAuthUrl = `${getBaseUrl(config)}/upstream-auth/start?upstream=${upstream.name}&token=${token}`;
 				const authUrl = !status.connected ? upstreamAuthUrl : undefined;
 				const disconnectUrl = status.connected && status.requiresOAuth
-					? `${getBaseUrl()}/dashboard/disconnect?upstream=${upstream.name}&token=${token}`
+					? `${getBaseUrl(config)}/dashboard/disconnect?upstream=${upstream.name}&token=${token}`
 					: undefined;
 				const reconfigureUrl = status.connected && status.requiresOAuth ? upstreamAuthUrl : undefined;
 
@@ -205,7 +205,7 @@ export const createApp = (
 			res.send(renderDashboardPage(upstreams));
 		} catch (err) {
 			if (err instanceof InvalidTokenError) {
-				res.redirect(`${getBaseUrl()}/login`);
+				res.redirect(`${getBaseUrl(config)}/login`);
 				return;
 			}
 
@@ -228,10 +228,10 @@ export const createApp = (
 			const userId = provider.verifyDashboardToken(token);
 
 			store.deleteToken(userId, upstreamName);
-			res.redirect(`${getBaseUrl()}/dashboard?token=${token}`);
+			res.redirect(`${getBaseUrl(config)}/dashboard?token=${token}`);
 		} catch (err) {
 			if (err instanceof InvalidTokenError) {
-				res.redirect(`${getBaseUrl()}/login`);
+				res.redirect(`${getBaseUrl(config)}/login`);
 				return;
 			}
 
@@ -257,7 +257,7 @@ export const createApp = (
 			res.redirect(authUrl);
 		} catch (err) {
 			if (err instanceof InvalidTokenError) {
-				res.redirect(`${getBaseUrl()}/login`);
+				res.redirect(`${getBaseUrl(config)}/login`);
 				return;
 			}
 
@@ -279,7 +279,7 @@ export const createApp = (
 		try {
 			const {upstreamName, dashboardToken} = await upstreamManager.handleUpstreamCallback(stateParam, code);
 			if (dashboardToken) {
-				res.redirect(`${getBaseUrl()}/dashboard?token=${dashboardToken}`);
+				res.redirect(`${getBaseUrl(config)}/dashboard?token=${dashboardToken}`);
 			} else {
 				res.send(renderSuccessPage(upstreamName));
 			}
@@ -308,7 +308,7 @@ export const createApp = (
 			enableJsonResponse: true,
 		});
 
-		const server = createGatewayServer(upstreamManager, store, userId, getBaseUrl(), provider.createDashboardToken(userId));
+		const server = createGatewayServer(upstreamManager, store, userId, getBaseUrl(config), provider.createDashboardToken(userId));
 		await server.connect(transport as unknown as Transport);
 
 		await transport.handleRequest(req, res);
