@@ -10,6 +10,7 @@ import type {OidcClient} from './oidc-client.js';
 import type {GatewayConfig} from './types.js';
 
 const ACCESS_TOKEN_TTL_MS = 3_600_000; // 1 hour
+const DASHBOARD_TOKEN_TTL_MS = 3_600_000; // 1 hour
 const REFRESH_TOKEN_TTL_MS = 30 * 24 * 3_600_000; // 30 days
 const AUTH_CODE_TTL_MS = 300_000; // 5 minutes
 const PENDING_AUTH_TTL_MS = 600_000; // 10 minutes
@@ -45,6 +46,16 @@ type TokenPayload = {
 	clientId: string;
 	userId: string;
 	scopes: string[];
+	expiresAt: number;
+};
+
+/**
+ * Data encoded into dashboard tokens. These go in URLs, which leak easily (browser history, logs, chat transcripts),
+ * so they're a separate type that only the dashboard pages accept: they can't be used to call tools via /mcp.
+ */
+type DashboardTokenPayload = {
+	type: 'dashboard';
+	userId: string;
 	expiresAt: number;
 };
 
@@ -235,15 +246,23 @@ export class GatewayOAuthProvider implements OAuthServerProvider {
 		// Tokens are stateless sealed blobs — revocation is a no-op.
 	}
 
-	/** Create a short-lived access token for the dashboard (e.g. after OIDC login). */
+	/** Create a short-lived token that only grants access to the dashboard pages. */
 	createDashboardToken(userId: string): string {
-		return seal<TokenPayload>({
-			type: 'access',
-			clientId: 'dashboard',
+		return seal<DashboardTokenPayload>({
+			type: 'dashboard',
 			userId,
-			scopes: [],
-			expiresAt: Date.now() + ACCESS_TOKEN_TTL_MS,
+			expiresAt: Date.now() + DASHBOARD_TOKEN_TTL_MS,
 		}, this.key);
+	}
+
+	/** Returns the user ID the dashboard token was issued to. */
+	verifyDashboardToken(token: string): string {
+		const td = unseal<DashboardTokenPayload>(token, this.key, 'dashboard');
+		if (!td) {
+			throw new InvalidTokenError('Invalid or expired dashboard token');
+		}
+
+		return td.userId;
 	}
 
 	/** Seal a PKCE verifier into a state param for the /login flow. */

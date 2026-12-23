@@ -109,7 +109,7 @@ export class OidcClient {
 
 			const claim = this.config.userClaim ?? 'sub';
 			const userId = payload[claim];
-			if (typeof userId !== 'string') {
+			if (typeof userId !== 'string' || !userId) {
 				throw new Error(`Upstream ID token missing claim "${claim}"`);
 			}
 

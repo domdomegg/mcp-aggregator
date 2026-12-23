@@ -448,6 +448,43 @@ describe('gateway__auth meta tool', () => {
 	}, 30_000);
 });
 
+describe('dashboard tokens', () => {
+	test('links only contain a token that works for the dashboard, not /mcp', async () => {
+		const accessToken = await getAccessToken();
+		const res = await mcpCall(accessToken, 'tools/call', {name: 'gateway__auth', arguments: {}});
+		const body = await res.json() as {result: {content: {text: string}[]}};
+		const {text} = body.result.content[0]!;
+		expect(text).not.toContain(accessToken);
+
+		const {dashboardUrl, servers} = JSON.parse(text) as {dashboardUrl: string; servers: {authUrl?: string}[]};
+		expect((await fetch(dashboardUrl, {redirect: 'manual'})).status).toBe(200);
+
+		const urls = [dashboardUrl, ...servers.flatMap((s) => s.authUrl ?? [])];
+		const statuses = await Promise.all(urls.map(async (url) => (await mcpCall(new URL(url).searchParams.get('token')!, 'tools/list')).status));
+		expect(statuses).toEqual(urls.map(() => 401));
+	}, 30_000);
+
+	test('web login gives a token that cannot be used for /mcp', async () => {
+		let res = await fetch(`${gatewayUrl}/login`, {redirect: 'manual'});
+		let location = '';
+		while (res.status === 302) {
+			location = res.headers.get('location')!;
+			res = await fetch(location, {redirect: 'manual'}); // eslint-disable-line no-await-in-loop
+		}
+
+		expect(new URL(location).pathname).toBe('/dashboard');
+		expect(res.status).toBe(200);
+		expect((await mcpCall(new URL(location).searchParams.get('token')!, 'tools/list')).status).toBe(401);
+	}, 30_000);
+
+	test.each(['/dashboard?', '/dashboard/disconnect?upstream=oauth-server&', '/upstream-auth/start?upstream=oauth-server&'])('%s does not accept access tokens', async (path) => {
+		const accessToken = await getAccessToken();
+		const res = await fetch(`${gatewayUrl}${path}token=${accessToken}`, {redirect: 'manual'});
+		expect(res.status).toBe(302);
+		expect(res.headers.get('location')).toBe(`${gatewayUrl}/login`);
+	}, 30_000);
+});
+
 describe('upstream OAuth token management', () => {
 	test('shows authenticated and allows tool calls after token is stored', async () => {
 		const token = await getAccessToken();
