@@ -50,7 +50,7 @@ type UpstreamAuthState = {
 	upstreamName: string;
 	codeVerifier: string;
 	redirectUri: string;
-	gatewayToken?: string | undefined;
+	dashboardToken?: string | undefined;
 	expiresAt: number;
 };
 
@@ -127,7 +127,7 @@ export class UpstreamManager {
 	}
 
 	/** Build the URL a user should visit to authenticate with an upstream. */
-	async startUpstreamAuth(userId: string, upstreamName: string, gatewayToken?: string): Promise<string> {
+	async startUpstreamAuth(userId: string, upstreamName: string, dashboardToken?: string): Promise<string> {
 		const upstream = this.config.upstreams.find((u) => u.name === upstreamName);
 		if (!upstream) {
 			throw new Error(`Unknown upstream: ${upstreamName}`);
@@ -146,7 +146,7 @@ export class UpstreamManager {
 			upstreamName,
 			codeVerifier,
 			redirectUri: callbackUrl,
-			gatewayToken,
+			dashboardToken,
 			expiresAt: Date.now() + 600_000, // 10 minutes
 		};
 
@@ -168,7 +168,7 @@ export class UpstreamManager {
 	}
 
 	/** Handle callback from upstream OAuth. Exchange code for tokens and store. */
-	async handleUpstreamCallback(stateParam: string, code: string): Promise<{upstreamName: string; gatewayToken?: string | undefined}> {
+	async handleUpstreamCallback(stateParam: string, code: string): Promise<{upstreamName: string; dashboardToken?: string | undefined}> {
 		const state = this.unsealUpstreamState(stateParam);
 		if (!state) {
 			throw new Error('Invalid or expired upstream auth state');
@@ -214,7 +214,7 @@ export class UpstreamManager {
 		};
 
 		this.store.upsertToken(state.userId, state.upstreamName, tokens);
-		return {upstreamName: state.upstreamName, gatewayToken: state.gatewayToken};
+		return {upstreamName: state.upstreamName, dashboardToken: state.dashboardToken};
 	}
 
 	/** Get a connected MCP client for an upstream, injecting stored auth if needed.

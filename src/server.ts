@@ -183,12 +183,7 @@ export const createApp = (
 		}
 
 		try {
-			const authInfo = await provider.verifyAccessToken(token);
-			const userId = getString(authInfo.extra?.userId);
-			if (!userId) {
-				res.status(401).send(renderErrorPage('Missing user identity'));
-				return;
-			}
+			const userId = provider.verifyDashboardToken(token);
 
 			const upstreams = await Promise.all(config.upstreams.map(async (upstream) => {
 				const status = await upstreamManager.getUpstreamStatus(upstream.name, userId);
@@ -221,7 +216,7 @@ export const createApp = (
 	});
 
 	// Dashboard: disconnect an upstream
-	app.get('/dashboard/disconnect', async (req, res) => {
+	app.get('/dashboard/disconnect', (req, res) => {
 		const upstreamName = getString(req.query.upstream);
 		const token = getString(req.query.token);
 
@@ -231,12 +226,7 @@ export const createApp = (
 		}
 
 		try {
-			const authInfo = await provider.verifyAccessToken(token);
-			const userId = getString(authInfo.extra?.userId);
-			if (!userId) {
-				res.status(401).send(renderErrorPage('Missing user identity'));
-				return;
-			}
+			const userId = provider.verifyDashboardToken(token);
 
 			store.deleteToken(userId, upstreamName);
 			res.redirect(`${getBaseUrl()}/dashboard?token=${token}`);
@@ -262,12 +252,7 @@ export const createApp = (
 		}
 
 		try {
-			const authInfo = await provider.verifyAccessToken(token);
-			const userId = getString(authInfo.extra?.userId);
-			if (!userId) {
-				res.status(401).send('Missing user identity');
-				return;
-			}
+			const userId = provider.verifyDashboardToken(token);
 
 			const authUrl = await upstreamManager.startUpstreamAuth(userId, upstreamName, token);
 			res.redirect(authUrl);
@@ -293,9 +278,9 @@ export const createApp = (
 		}
 
 		try {
-			const {upstreamName, gatewayToken} = await upstreamManager.handleUpstreamCallback(stateParam, code);
-			if (gatewayToken) {
-				res.redirect(`${getBaseUrl()}/dashboard?token=${gatewayToken}`);
+			const {upstreamName, dashboardToken} = await upstreamManager.handleUpstreamCallback(stateParam, code);
+			if (dashboardToken) {
+				res.redirect(`${getBaseUrl()}/dashboard?token=${dashboardToken}`);
 			} else {
 				res.send(renderSuccessPage(upstreamName));
 			}
@@ -319,14 +304,12 @@ export const createApp = (
 			return;
 		}
 
-		const accessToken = req.auth!.token;
-
 		// Stateless: fresh transport and server per request
 		const transport = new StreamableHTTPServerTransport({
 			enableJsonResponse: true,
 		});
 
-		const server = createGatewayServer(upstreamManager, store, userId, getBaseUrl(), accessToken);
+		const server = createGatewayServer(upstreamManager, store, userId, getBaseUrl(), provider.createDashboardToken(userId));
 		await server.connect(transport as unknown as Transport);
 
 		await transport.handleRequest(req, res);

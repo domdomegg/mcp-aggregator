@@ -13,7 +13,7 @@ export const createGatewayServer = (
 	store: TokenStore,
 	userId: string,
 	baseUrl: string,
-	accessToken: string,
+	dashboardToken: string,
 ): Server => {
 	const server = new Server(
 		{name: 'mcp-aggregator', version: '1.0.0'},
@@ -129,7 +129,7 @@ export const createGatewayServer = (
 		const statuses = await Promise.all(upstreamsToCheck.map(async (upstream) => {
 			const status = await upstreamManager.getUpstreamStatus(upstream.name, userId);
 			const authUrl = !status.connected
-				? `${baseUrl}/upstream-auth/start?upstream=${upstream.name}&token=${accessToken}`
+				? `${baseUrl}/upstream-auth/start?upstream=${upstream.name}&token=${dashboardToken}`
 				: undefined;
 
 			return {
@@ -139,7 +139,7 @@ export const createGatewayServer = (
 			};
 		}));
 
-		const dashboardUrl = `${baseUrl}/dashboard?token=${accessToken}`;
+		const dashboardUrl = `${baseUrl}/dashboard?token=${dashboardToken}`;
 		return {
 			content: [{type: 'text' as const, text: JSON.stringify({dashboardUrl, servers: statuses}, null, 2)}],
 		};
@@ -200,7 +200,7 @@ export const createGatewayServer = (
 			return await upstreamManager.callTool(upstreamName, originalName, args ?? {}, userId);
 		} catch (err) {
 			if (err instanceof UpstreamAuthRequiredError) {
-				const authUrl = `${baseUrl}/upstream-auth/start?upstream=${err.upstreamName}&token=${accessToken}`;
+				const authUrl = `${baseUrl}/upstream-auth/start?upstream=${err.upstreamName}&token=${dashboardToken}`;
 				return {
 					content: [{
 						type: 'text' as const,
