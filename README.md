@@ -17,6 +17,8 @@ graph LR
 
 Under the hood, mcp-aggregator exposes a [streamable HTTP](https://modelcontextprotocol.io/specification/2025-06-18/basic/transports#streamable-http) endpoint with [OAuth 2.1](https://modelcontextprotocol.io/specification/2025-06-18/basic/authorization) authentication. Tools from all upstreams are namespaced and served through a single `/mcp` endpoint. Per-user upstream OAuth tokens are stored in SQLite. All auth state is stateless (encrypted sealed tokens), so there's no session database to manage.
 
+The gateway's own tokens are stateless, so it departs from OAuth 2.1 in two ways: authorization codes can be reused within their 5 minute lifetime (with the PKCE verifier), and old refresh tokens keep working until they expire, rather than being cancelled when a new one is issued.
+
 ## Usage
 
 Set `MCP_AGGREGATOR_CONFIG` to a JSON config object and run:
