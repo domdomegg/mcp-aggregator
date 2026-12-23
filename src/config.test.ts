@@ -7,12 +7,12 @@ const load = (name: string) => loadConfig(JSON.stringify({
 }));
 
 describe('upstream names', () => {
-	test.each(['gmail', 'gmail-2', 'my_server', 'gateway-2'])('accepts %s', (name) => {
+	test.each(['gmail', 'gmail-2', 'my_server', 'gateway'])('accepts %s', (name) => {
 		expect(load(name).upstreams[0]!.name).toBe(name);
 	});
 
-	// These would make {server}__{tool} names ambiguous, or clash with gateway__auth
-	test.each(['gateway', 'my__server', 'server_'])('rejects %s', (name) => {
+	// Tools are named {server}__{tool}, split at the first __, so calls to these would be routed to the wrong server
+	test.each(['my__server', 'server_'])('rejects %s', (name) => {
 		expect(() => load(name)).toThrow('upstreams.0.name');
 	});
 });

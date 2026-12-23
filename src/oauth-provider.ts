@@ -166,8 +166,8 @@ export class GatewayOAuthProvider implements OAuthServerProvider {
 			throw new InvalidGrantError('Authorization code was not issued to this client');
 		}
 
-		// OAuth 2.1 clients may omit this, but if it's sent it has to match
-		if (redirectUri !== undefined && redirectUri !== ac.redirectUri) {
+		// OAuth 2.1 clients may omit this (or send it empty, which means the same), but if it's sent it has to match
+		if (redirectUri && redirectUri !== ac.redirectUri) {
 			throw new InvalidGrantError('redirect_uri does not match the authorization request');
 		}
 

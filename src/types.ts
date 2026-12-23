@@ -11,7 +11,6 @@ export const AuthConfigSchema = z.object({
 export const UpstreamConfigSchema = z.object({
 	/** Used as namespace prefix for tools (e.g. "gmail-mcp") */
 	name: z.string().min(1)
-		.refine((name) => name !== 'gateway', 'reserved for the gateway\'s own tools')
 		.refine((name) => !name.includes('__') && !name.endsWith('_'), 'must not contain "__" or end with "_", as tools are named {server}__{tool}'),
 	/** Human-readable name used to prefix tool titles (e.g. "Gmail" → "Gmail: List drafts"). Defaults to the upstream's advertised server title, then `name`. */
 	displayName: z.string().min(1).optional(),

@@ -3,7 +3,7 @@ import {createHash, randomBytes, randomUUID} from 'node:crypto';
 import {SignJWT, exportJWK, generateKeyPair} from 'jose';
 import express from 'express';
 import {
-	afterAll, beforeAll, describe, expect, test,
+	afterAll, afterEach, beforeAll, describe, expect, test, vi,
 } from 'vitest';
 import {TokenStore} from './token-store.js';
 import {OidcClient} from './oidc-client.js';
@@ -343,6 +343,14 @@ describe('redirect URI checks', () => {
 });
 
 describe('token endpoint', () => {
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
+	const advanceClock = (ms: number) => {
+		vi.useFakeTimers({toFake: ['Date'], now: Date.now() + ms});
+	};
+
 	const redirectUri = 'http://localhost:9999/callback';
 
 	const requestToken = async (params: Record<string, string>) => {
@@ -361,10 +369,10 @@ describe('token endpoint', () => {
 	};
 
 	test('issues tokens for a code, with or without redirect_uri, and for a refresh token', async () => {
-		const grant = await getCodeGrant();
-		expect((await requestToken(grant)).status).toBe(200);
+		expect((await requestToken(await getCodeGrant())).status).toBe(200);
+		expect((await requestToken({...await getCodeGrant(), redirect_uri: ''})).status).toBe(200);
 
-		const {status, body} = await requestToken({...grant, redirect_uri: redirectUri});
+		const {status, body} = await requestToken({...await getCodeGrant(), redirect_uri: redirectUri});
 		expect(status).toBe(200);
 		expect(body).toMatchObject({token_type: 'bearer', expires_in: 3600});
 
@@ -387,6 +395,31 @@ describe('token endpoint', () => {
 			expect(status).toBe(400);
 			expect(body.error).toBe('invalid_grant');
 		}
+	});
+
+	test('returns invalid_grant for a code after 5 minutes', async () => {
+		const grant = await getCodeGrant();
+		advanceClock(6 * 60_000);
+		const {status, body} = await requestToken(grant);
+		expect(status).toBe(400);
+		expect(body.error).toBe('invalid_grant');
+	});
+
+	test('access tokens last an hour and refresh tokens 30 days', async () => {
+		const {body: tokens} = await requestToken(await getCodeGrant());
+		const refresh = async () => requestToken({grant_type: 'refresh_token', refresh_token: tokens.refresh_token!});
+
+		advanceClock(59 * 60_000);
+		expect((await mcpCall(tokens.access_token!, 'tools/list')).status).toBe(200);
+		advanceClock(2 * 60_000);
+		expect((await mcpCall(tokens.access_token!, 'tools/list')).status).toBe(401);
+
+		advanceClock(29 * 24 * 3_600_000);
+		expect((await refresh()).status).toBe(200);
+		advanceClock(24 * 3_600_000);
+		const {status, body} = await refresh();
+		expect(status).toBe(400);
+		expect(body.error).toBe('invalid_grant');
 	});
 
 	test('returns invalid_grant for bad refresh tokens', async () => {
